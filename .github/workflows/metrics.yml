@@ -40,29 +40,7 @@ jobs:
           recent = recent.replace("editions: files.map(", "editions: (files ?? []).map(")
           fs.writeFileSync(recentPath, recent)
 
-          // 3. Patch activity plugin: fetch head commit on PushEvent & guard malformed event payloads
-          const activityPath = "/metrics/source/plugins/activity/index.mjs"
-          let activity = fs.readFileSync(activityPath, "utf8")
-          const activityOld = `let {size, commits, ref} = payload\n              commits = commits.filter(({author: {email}}) => imports.filters.text(email, ignored))`
-          const activityNew = `let {size, commits, ref, head} = payload
-              if (!Array.isArray(commits) && head && repo) {
-                try {
-                  const [owner, repoName] = repo.split("/")
-                  const {data: c} = await rest.repos.getCommit({owner, repo: repoName, ref: head})
-                  commits = [{sha: c.sha, message: c.commit.message.split("\\n")[0], author: {email: c.commit.author?.email ?? ""}}]
-                  size = size || 1
-                } catch { commits = [] }
-              }
-              commits = (commits ?? []).filter(({author}) => imports.filters.text(author?.email ?? "", ignored))`
-          if (!activity.includes(activityOld)) throw new Error("activity patch target not found")
-          activity = activity.replace(activityOld, activityNew)
-          const switchStart = "          switch (type) {"
-          const switchEnd = "            //Unknown event\n            default: {\n              return null\n            }\n          }"
-          if (!activity.includes(switchStart) || !activity.includes(switchEnd)) throw new Error("activity switch target not found")
-          activity = activity.replace(switchStart, "          try {\n          switch (type) {")
-          activity = activity.replace(switchEnd, switchEnd + "\n          } catch { return null }")
-          fs.writeFileSync(activityPath, activity)
-          console.log("Patched habits, recent analyzer, and activity plugins successfully.")
+          console.log("Patched habits and recent analyzer successfully.")
           EOF
 
           cat << 'EOF' > /tmp/Dockerfile.metrics
@@ -97,7 +75,7 @@ jobs:
           plugin_topics_sort: stars
           plugin_topics_limit: 0
 
-      - name: Generate right metrics (Calendar, Languages, Recent Activity)
+      - name: Generate right metrics (Calendar, Languages)
         uses: lowlighter/metrics@latest
         with:
           filename: metrics.right.svg
@@ -107,7 +85,7 @@ jobs:
           user: mtuyenn
           base: ""
           config_timezone: Asia/Ho_Chi_Minh
-          config_order: isocalendar, languages, activity
+          config_order: isocalendar, languages
           plugin_isocalendar: yes
           plugin_isocalendar_duration: half-year
           plugin_languages: yes
@@ -116,9 +94,3 @@ jobs:
           plugin_languages_details: percentage
           plugin_languages_colors: github
           plugin_languages_indepth: no
-          plugin_activity: yes
-          plugin_activity_limit: 5
-          plugin_activity_load: 100
-          plugin_activity_days: 30
-          plugin_activity_visibility: public
-          plugin_activity_filter: all
