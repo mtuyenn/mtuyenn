@@ -12,10 +12,57 @@ jobs:
   github-metrics:
     runs-on: ubuntu-latest
     steps:
+      - name: Patch official metrics image for GitHub PushEvent API change
+        run: |
+          docker pull ghcr.io/lowlighter/metrics:v3.34
+          METRICS_VERSION=$(docker run --rm --entrypoint node ghcr.io/lowlighter/metrics:v3.34 -p "require('/metrics/package.json').version")
+          echo "Patching local image metrics:${METRICS_VERSION}"
+
+          cat << 'EOF' > /tmp/patch-metrics.mjs
+          import fs from "node:fs"
+
+          // 1. Patch habits plugin: fallback to payload.head when GitHub omits payload.commits
+          const habitsPath = "/metrics/source/plugins/habits/index.mjs"
+          let habits = fs.readFileSync(habitsPath, "utf8")
+          const habitsOld = ".flatMap(({payload}) => payload.commits)"
+          const habitsNew = ".flatMap(({payload, repo}) => Array.isArray(payload.commits) ? payload.commits : (payload.head && repo?.name ? [{url: `https://api.github.com/repos/${repo.name}/commits/${payload.head}`, author: {login}}] : []))"
+          if (!habits.includes(habitsOld)) throw new Error("habits patch target not found")
+          habits = habits.replace(habitsOld, habitsNew)
+          fs.writeFileSync(habitsPath, habits)
+
+          // 2. Patch activity plugin: guard null payload.commits and fetch head commit info
+          const activityPath = "/metrics/source/plugins/activity/index.mjs"
+          let activity = fs.readFileSync(activityPath, "utf8")
+          const activityOld = `let {size, commits, ref} = payload\n              commits = commits.filter(({author: {email}}) => imports.filters.text(email, ignored))`
+          const activityNew = `let {size, commits, ref, head} = payload
+              if (!Array.isArray(commits) && head && repo) {
+                try {
+                  const [owner, repoName] = repo.split("/")
+                  const {data: c} = await rest.repos.getCommit({owner, repo: repoName, ref: head})
+                  commits = [{sha: c.sha, message: c.commit.message.split("\\n")[0], author: {email: c.commit.author?.email ?? ""}}]
+                  size = size || 1
+                } catch { commits = [] }
+              }
+              commits = (commits ?? []).filter(({author}) => imports.filters.text(author?.email ?? "", ignored))`
+          if (!activity.includes(activityOld)) throw new Error("activity patch target not found")
+          activity = activity.replace(activityOld, activityNew)
+          fs.writeFileSync(activityPath, activity)
+          console.log("Patched habits and activity plugins successfully.")
+          EOF
+
+          cat << 'EOF' > /tmp/Dockerfile.metrics
+          FROM ghcr.io/lowlighter/metrics:v3.34
+          COPY patch-metrics.mjs /tmp/patch-metrics.mjs
+          RUN node /tmp/patch-metrics.mjs && rm /tmp/patch-metrics.mjs
+          EOF
+
+          docker build -f /tmp/Dockerfile.metrics -t "metrics:${METRICS_VERSION}" /tmp
+
       - name: Generate left metrics (Overview, Coding Habits, Topics)
         uses: lowlighter/metrics@latest
         with:
           filename: metrics.left.svg
+          use_prebuilt_image: no
           token: ${{ secrets.METRICS_TOKEN || secrets.GITHUB_TOKEN }}
           committer_token: ${{ secrets.GITHUB_TOKEN }}
           user: mtuyenn
@@ -39,6 +86,7 @@ jobs:
         uses: lowlighter/metrics@latest
         with:
           filename: metrics.right.svg
+          use_prebuilt_image: no
           token: ${{ secrets.METRICS_TOKEN || secrets.GITHUB_TOKEN }}
           committer_token: ${{ secrets.GITHUB_TOKEN }}
           user: mtuyenn
