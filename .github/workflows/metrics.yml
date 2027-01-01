@@ -12,7 +12,7 @@ jobs:
   github-metrics:
     runs-on: ubuntu-latest
     steps:
-      - name: Patch official metrics image for GitHub Events API changes
+      - name: Patch official metrics image for GitHub Events API & album music lookup
         run: |
           docker pull ghcr.io/lowlighter/metrics:v3.34
           METRICS_VERSION=$(docker run --rm --entrypoint node ghcr.io/lowlighter/metrics:v3.34 -p "require('/metrics/package.json').version")
@@ -40,7 +40,35 @@ jobs:
           recent = recent.replace("editions: files.map(", "editions: (files ?? []).map(")
           fs.writeFileSync(recentPath, recent)
 
-          console.log("Patched habits and recent analyzer successfully.")
+          // 3. Patch music plugin: support album lookup JSON cleanly for Spotify Suggested tracks
+          const musicPath = "/metrics/source/plugins/music/index.mjs"
+          let music = fs.readFileSync(musicPath, "utf8")
+          const musicEmbedOld = "embed: /^https:..open.spotify.com.embed.playlist/,"
+          const musicEmbedNew = "embed: /^https:..(open\\.spotify\\.com\\/embed\\/(playlist|album)|itunes\\.apple\\.com\\/lookup)/,"
+          if (!music.includes(musicEmbedOld)) throw new Error("music embed patch target not found")
+          music = music.replace(musicEmbedOld, musicEmbedNew)
+
+          const musicCaseOld = `      //Playlist mode\n      case "playlist": {\n        //Start puppeteer and navigate to playlist`
+          const musicCaseNew = `      //Playlist mode
+      case "playlist": {
+        if (/^https:\\/\\/itunes\\.apple\\.com\\/lookup/.test(playlist)) {
+          const {data: res} = await imports.axios.get(playlist)
+          tracks = (res.results ?? [])
+            .filter(item => item.wrapperType === "track")
+            .map(item => ({
+              name: item.trackName,
+              artist: item.artistName,
+              artwork: item.artworkUrl100,
+            }))
+          tracks = imports.shuffle(tracks)
+          break
+        }
+        //Start puppeteer and navigate to playlist`
+          if (!music.includes(musicCaseOld)) throw new Error("music playlist patch target not found")
+          music = music.replace(musicCaseOld, musicCaseNew)
+          fs.writeFileSync(musicPath, music)
+
+          console.log("Patched habits, recent analyzer, and music plugins successfully.")
           EOF
 
           cat << 'EOF' > /tmp/Dockerfile.metrics
@@ -75,7 +103,7 @@ jobs:
           plugin_topics_sort: stars
           plugin_topics_limit: 0
 
-      - name: Generate right metrics (Calendar, Languages)
+      - name: Generate right metrics (Calendar, Music, Languages)
         uses: lowlighter/metrics@latest
         with:
           filename: metrics.right.svg
@@ -85,9 +113,14 @@ jobs:
           user: mtuyenn
           base: ""
           config_timezone: Asia/Ho_Chi_Minh
-          config_order: isocalendar, languages
+          config_order: isocalendar, music, languages
           plugin_isocalendar: yes
           plugin_isocalendar_duration: half-year
+          plugin_music: yes
+          plugin_music_provider: spotify
+          plugin_music_mode: playlist
+          plugin_music_playlist: https://itunes.apple.com/lookup?id=1728885950&entity=song&country=vn
+          plugin_music_limit: 3
           plugin_languages: yes
           plugin_languages_sections: most-used
           plugin_languages_limit: 8
