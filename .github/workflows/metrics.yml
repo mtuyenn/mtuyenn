@@ -129,6 +129,7 @@ jobs:
       - name: Checkout repository to combine both columns into one unified SVG
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 1
 
       - name: Combine metrics.left.svg and metrics.right.svg into metrics.svg
