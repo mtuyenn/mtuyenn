@@ -30,7 +30,17 @@ jobs:
           habits = habits.replace(habitsOld, habitsNew)
           fs.writeFileSync(habitsPath, habits)
 
-          // 2. Patch activity plugin: guard null payload.commits and fetch head commit info
+          // 2. Patch recent language analyzer used by habits: fallback to payload.head
+          const recentPath = "/metrics/source/plugins/languages/analyzer/recent.mjs"
+          let recent = fs.readFileSync(recentPath, "utf8")
+          const recentOld = ".flatMap(({payload}) => payload.commits)"
+          const recentNew = ".flatMap(({payload, repo}) => Array.isArray(payload.commits) ? payload.commits : (payload.head && repo?.name ? [{url: `https://api.github.com/repos/${repo.name}/commits/${payload.head}`, committer: {email: ''}}] : []))"
+          if (!recent.includes(recentOld)) throw new Error("recent analyzer patch target not found")
+          recent = recent.replace(recentOld, recentNew)
+          recent = recent.replace("editions: files.map(", "editions: (files ?? []).map(")
+          fs.writeFileSync(recentPath, recent)
+
+          // 3. Patch activity plugin: guard null payload.commits and fetch head commit info
           const activityPath = "/metrics/source/plugins/activity/index.mjs"
           let activity = fs.readFileSync(activityPath, "utf8")
           const activityOld = `let {size, commits, ref} = payload\n              commits = commits.filter(({author: {email}}) => imports.filters.text(email, ignored))`
@@ -47,7 +57,7 @@ jobs:
           if (!activity.includes(activityOld)) throw new Error("activity patch target not found")
           activity = activity.replace(activityOld, activityNew)
           fs.writeFileSync(activityPath, activity)
-          console.log("Patched habits and activity plugins successfully.")
+          console.log("Patched habits, recent analyzer, and activity plugins successfully.")
           EOF
 
           cat << 'EOF' > /tmp/Dockerfile.metrics
