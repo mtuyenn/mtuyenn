@@ -19,7 +19,7 @@ jobs:
           token: ${{ secrets.METRICS_TOKEN || secrets.GITHUB_TOKEN }}
           committer_token: ${{ secrets.GITHUB_TOKEN }}
           user: mtuyenn
-          base: header, activity, community, repositories
+          base: header, repositories
           base_indepth: yes
           config_timezone: Asia/Ho_Chi_Minh
           config_order: base.header, base.repositories, habits, topics
@@ -35,7 +35,7 @@ jobs:
           plugin_topics_sort: stars
           plugin_topics_limit: 0
 
-      - name: Generate right metrics (Calendar, Languages, Achievements, Activity)
+      - name: Generate right metrics (Calendar, Languages, Recent Activity)
         uses: lowlighter/metrics@latest
         with:
           filename: metrics.right.svg
@@ -44,7 +44,7 @@ jobs:
           user: mtuyenn
           base: ""
           config_timezone: Asia/Ho_Chi_Minh
-          config_order: isocalendar, languages, achievements, activity
+          config_order: isocalendar, languages, activity
           plugin_isocalendar: yes
           plugin_isocalendar_duration: half-year
           plugin_languages: yes
@@ -52,9 +52,7 @@ jobs:
           plugin_languages_limit: 8
           plugin_languages_details: percentage
           plugin_languages_colors: github
-          plugin_languages_indepth: yes
-          plugin_achievements: yes
-          plugin_achievements_display: compact
+          plugin_languages_indepth: no
           plugin_activity: yes
           plugin_activity_limit: 5
           plugin_activity_load: 100
