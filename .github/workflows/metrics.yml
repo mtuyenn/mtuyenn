@@ -12,7 +12,7 @@ jobs:
   github-metrics:
     runs-on: ubuntu-latest
     steps:
-      - name: Patch official metrics image for GitHub PushEvent API change
+      - name: Patch official metrics image for GitHub Events API changes
         run: |
           docker pull ghcr.io/lowlighter/metrics:v3.34
           METRICS_VERSION=$(docker run --rm --entrypoint node ghcr.io/lowlighter/metrics:v3.34 -p "require('/metrics/package.json').version")
@@ -40,7 +40,7 @@ jobs:
           recent = recent.replace("editions: files.map(", "editions: (files ?? []).map(")
           fs.writeFileSync(recentPath, recent)
 
-          // 3. Patch activity plugin: guard null payload.commits and fetch head commit info
+          // 3. Patch activity plugin: fetch head commit on PushEvent & guard malformed event payloads
           const activityPath = "/metrics/source/plugins/activity/index.mjs"
           let activity = fs.readFileSync(activityPath, "utf8")
           const activityOld = `let {size, commits, ref} = payload\n              commits = commits.filter(({author: {email}}) => imports.filters.text(email, ignored))`
@@ -56,6 +56,11 @@ jobs:
               commits = (commits ?? []).filter(({author}) => imports.filters.text(author?.email ?? "", ignored))`
           if (!activity.includes(activityOld)) throw new Error("activity patch target not found")
           activity = activity.replace(activityOld, activityNew)
+          const switchStart = "          switch (type) {"
+          const switchEnd = "            //Unknown event\n            default: {\n              return null\n            }\n          }"
+          if (!activity.includes(switchStart) || !activity.includes(switchEnd)) throw new Error("activity switch target not found")
+          activity = activity.replace(switchStart, "          try {\n          switch (type) {")
+          activity = activity.replace(switchEnd, switchEnd + "\n          } catch { return null }")
           fs.writeFileSync(activityPath, activity)
           console.log("Patched habits, recent analyzer, and activity plugins successfully.")
           EOF
