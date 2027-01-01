@@ -98,6 +98,8 @@ jobs:
           plugin_topics_mode: icons
           plugin_topics_sort: stars
           plugin_topics_limit: 0
+          extras_css: |
+            .topics img { width: 34px !important; height: 34px !important; border-radius: 7px !important; margin: 4px !important; }
 
       - name: Generate right metrics (Calendar, Music, Languages)
         uses: lowlighter/metrics@latest
@@ -123,3 +125,51 @@ jobs:
           plugin_languages_details: percentage
           plugin_languages_colors: github
           plugin_languages_indepth: no
+
+      - name: Checkout repository to combine both columns into one unified SVG
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Combine metrics.left.svg and metrics.right.svg into metrics.svg
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            let left = fs.readFileSync("metrics.left.svg", "utf8");
+            let right = fs.readFileSync("metrics.right.svg", "utf8");
+
+            // Rename heading to match reference layout
+            left = left.replace("Starred topics", "Mastered technologies and topics");
+
+            // Prefix IDs in right SVG to avoid any collision when nested
+            const rightIds = [...new Set([...right.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]))];
+            for (const id of rightIds) {
+              right = right
+                .replaceAll(`id="${id}"`, `id="r-${id}"`)
+                .replaceAll(`url(#${id})`, `url(#r-${id})`)
+                .replaceAll(`href="#${id}"`, `href="#r-${id}"`);
+            }
+
+            const getDim = (svg, attr, fallback) => {
+              const m = svg.match(new RegExp(`<svg[^>]*\\b${attr}="(\\d+)"`));
+              return m ? Number(m[1]) : fallback;
+            };
+            const wL = getDim(left, "width", 480);
+            const hL = getDim(left, "height", 680);
+            const wR = getDim(right, "width", 480);
+            const hR = getDim(right, "height", 500);
+            const gap = 16;
+            const totalW = wL + gap + wR;
+            const totalH = Math.max(hL, hR);
+
+            left = left.replace("<svg ", `<svg x="0" y="0" `);
+            right = right.replace("<svg ", `<svg x="${wL + gap}" y="0" `);
+
+            const combined = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}">\n${left}\n${right}\n</svg>\n`;
+            fs.writeFileSync("metrics.svg", combined);
+            console.log(`Combined metrics.svg: ${totalW}x${totalH} (left=${wL}x${hL}, right=${wR}x${hR})`);
+          '
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add metrics.svg
+          git diff --cached --quiet || (git commit -m "chore: update unified 2-column metrics.svg" && git push)
