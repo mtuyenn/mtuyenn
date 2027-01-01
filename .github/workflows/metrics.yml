@@ -48,22 +48,17 @@ jobs:
           if (!music.includes(musicEmbedOld)) throw new Error("music embed patch target not found")
           music = music.replace(musicEmbedOld, musicEmbedNew)
 
-          const musicCaseOld = `      //Playlist mode\n      case "playlist": {\n        //Start puppeteer and navigate to playlist`
-          const musicCaseNew = `      //Playlist mode
-      case "playlist": {
-        if (/^https:\\/\\/itunes\\.apple\\.com\\/lookup/.test(playlist)) {
-          const {data: res} = await imports.axios.get(playlist)
-          tracks = (res.results ?? [])
-            .filter(item => item.wrapperType === "track")
-            .map(item => ({
-              name: item.trackName,
-              artist: item.artistName,
-              artwork: item.artworkUrl100,
-            }))
-          tracks = imports.shuffle(tracks)
-          break
-        }
-        //Start puppeteer and navigate to playlist`
+          const musicCaseOld = "case \"playlist\": {\n        //Start puppeteer and navigate to playlist"
+          const musicCaseNew = [
+            "case \"playlist\": {",
+            "  if (/^https:\\/\\/itunes\\.apple\\.com\\/lookup/.test(playlist)) {",
+            "    const {data: res} = await imports.axios.get(playlist)",
+            "    tracks = (res.results ?? []).filter(i => i.wrapperType === \"track\").map(i => ({name: i.trackName, artist: i.artistName, artwork: i.artworkUrl100}))",
+            "    tracks = imports.shuffle(tracks)",
+            "    break",
+            "  }",
+            "  //Start puppeteer and navigate to playlist",
+          ].join("\n")
           if (!music.includes(musicCaseOld)) throw new Error("music playlist patch target not found")
           music = music.replace(musicCaseOld, musicCaseNew)
           fs.writeFileSync(musicPath, music)
@@ -119,7 +114,7 @@ jobs:
           plugin_music: yes
           plugin_music_provider: spotify
           plugin_music_mode: playlist
-          plugin_music_playlist: https://itunes.apple.com/lookup?id=1728885950&entity=song&country=vn
+          plugin_music_playlist: "https://itunes.apple.com/lookup?id=1728885950&entity=song&country=vn"
           plugin_music_limit: 3
           plugin_languages: yes
           plugin_languages_sections: most-used
